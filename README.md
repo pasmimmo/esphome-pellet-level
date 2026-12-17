@@ -5,8 +5,8 @@
 </p>
 
 [![ESPHome CI](https://github.com/pasmimmo/esphome-pellet-level/actions/workflows/ci.yml/badge.svg)](https://github.com/pasmimmo/esphome-pellet-level/actions/workflows/ci.yml)
-[![ESPHome Version](https://img.shields.io/badge/ESPHome-2024.10%2B-blue.svg)](https://esphome.io)
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Compatible-41BDF5.svg)](https://home-assistant.io)
+[![ESPHome Version](https://img.shields.io/badge/ESPHome-2026.12%2B-blue.svg)](https://esphome.io)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12%2B-41BDF5.svg)](https://home-assistant.io)
 [![Architecture Decisions](https://img.shields.io/badge/Architecture-ADRs%20Documented-teal.svg)](docs/ARCHITECTURE_DECISIONS.md)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -58,9 +58,13 @@ flowchart LR
   * All parameters are automatically persisted in the ESP8266 flash (`restore_from_flash: true`).
 * **⚖️ Remaining Fuel Weight & Hopper Status**:
   * Automatically computes **Remaining Pellet Weight (`kg`)** based on your hopper capacity.
-  * Exposes a **Low Pellet Reserve** binary problem sensor and a human-readable **Hopper Status** text sensor (`Full`, `OK`, `Low`, `Reserve (Refill)`).
-* **⚡ Instant Post-Refill Sampling**: Includes a **`Measure Pellet Level Now`** button in Home Assistant to trigger an immediate laser reading right after loading a bag of pellets without waiting for the 30-second polling interval.
-* **🔌 Stove EMI Immunity & Thermal Efficiency**: Runs the I2C bus at a rock-solid $100\text{ kHz}$ with Wi-Fi `power_save_mode: LIGHT` to minimize ESP8266 heat dissipation inside the sealed IP55 enclosure.
+  * Exposes an event-driven **Low Pellet Reserve** alert (with configurable $2\%$ hysteresis) and a human-readable **Hopper Status** sensor (`Full`, `OK`, `Low`, `Reserve (Refill)`, `Calibration Error`, `Sensor Fault`).
+  * Detects prolonged optical lens obstruction or I2C timeouts via **`Optical Sensor Fault`**.
+* **⚡ Instant Post-Refill Burst & One-Click Calibration**:
+  * **`Measure Pellet Level Now`** runs an 8-sample rapid burst ($\approx 1.6\text{ s}$) so Median + SMA settle immediately after pouring a bag.
+  * **`Set Current as Full (100%)`** and **`Set Current as Empty (0%)`** let you calibrate directly from live readings in Home Assistant.
+* **🛡️ Safe Mode Remote Recovery**: Includes **`Restart (Safe Mode)`** for OTA recovery without opening the sealed IP55 enclosure.
+* **🔌 Stove EMI Immunity & Thermal Efficiency**: Runs the I2C bus at $100\text{ kHz}$ with a bounded $100\text{ ms}$ bus timeout (overriding ESP8266's $1\text{ s}$ default) and Wi-Fi `power_save_mode: LIGHT` to minimize ESP8266 heat dissipation inside the sealed IP55 enclosure.
 
 ---
 
@@ -96,14 +100,17 @@ Want to get running in 3 minutes? See the **[⚡ 3-Step Quickstart Guide](docs/Q
 | **Telemetry** | `Pellet Level` | `sensor` | `%` | Clamped hopper fill level ($0\%\text{--}100\%$) |
 | **Telemetry** | `Pellet Remaining` | `sensor` | `kg` (`weight`) | Estimated remaining pellets in kilograms |
 | **Telemetry** | `Pellet Distance` | `sensor` | `m` | Filtered ToF laser distance from sensor to pellets |
-| **Telemetry** | `Hopper Status` | `text_sensor` | — | `Full`, `OK`, `Low`, or `Reserve (Refill)` |
-| **Alert** | `Low Pellet Reserve` | `binary_sensor` | `problem` | Turns `ON` when level $\le$ alert threshold |
-| **Control** | `Measure Pellet Level Now` | `button` | — | Forces an immediate ToF sensor measurement |
+| **Telemetry** | `Hopper Status` | `text_sensor` | — | `Full`, `OK`, `Low`, `Reserve (Refill)`, `Calibration Error`, `Sensor Fault` |
+| **Alert** | `Low Pellet Reserve` | `binary_sensor` | `problem` | Event-driven alert with hysteresis (`ON` when level $\le$ threshold) |
+| **Alert** | `Optical Sensor Fault` | `binary_sensor` | `problem` (`diagnostic`) | Turns `ON` after consecutive raw `NaN` ToF failures (dust/I2C fault) |
+| **Control** | `Measure Pellet Level Now` | `button` | — | Triggers an 8-sample burst to settle filters immediately |
 | **Config** | `Full Tank Distance (100%)` | `number` | `m` | Distance when hopper is full (default `0.100 m`) |
+| **Config** | `Set Current as Full (100%)` | `button` | `config` | Saves current `Pellet Distance` as `100%` Full calibration |
 | **Config** | `Empty Tank Distance (0%)` | `number` | `m` | Distance when hopper is empty (default `0.202 m`) |
+| **Config** | `Set Current as Empty (0%)` | `button` | `config` | Saves current `Pellet Distance` as `0%` Empty calibration |
 | **Config** | `Tank Capacity` | `number` | `kg` | Total hopper capacity (default `15.0 kg`) |
-| **Config** | `Low Pellet Alert Threshold` | `number` | `%` | Reserve warning threshold (default `20%`) |
-| **Diagnostic** | `Wi-Fi Signal`, `Uptime`, `IP`, `MAC`, `SSID`, `ESPHome Version`, `Restart` | `sensor` / `text_sensor` / `button` | `diagnostic` | Full device health and remote reboot controls |
+| **Config** | `Low Pellet Alert Threshold` | `number` | `%` | Reserve warning threshold (default `20%`, $2\%$ hysteresis) |
+| **Diagnostic** | `Wi-Fi Signal`, `Uptime`, `IP`, `MAC`, `SSID`, `ESPHome Version`, `Restart`, `Restart (Safe Mode)` | `sensor` / `text_sensor` / `button` | `diagnostic` | Full device health, remote reboot, and Safe Mode OTA recovery |
 
 ---
 
@@ -126,6 +133,8 @@ Engineering trade-offs and signal processing calculations are documented in **[`
 * **[ADR-02: Optical ToF (VL53L0X) vs Ultrasonic (HC-SR04)](docs/ARCHITECTURE_DECISIONS.md#adr-02-optical-time-of-flight-vl53l0x-vs-ultrasonic-ranging-hc-sr04)**: Temperature invariance and $25^\circ$ narrow cone analysis.
 * **[ADR-03: I2C Bus Locked at 100 kHz for Stove EMI Immunity](docs/ARCHITECTURE_DECISIONS.md#adr-03-i2c-bus-frequency-locked-at-100-khz-for-stove-emi-immunity)**: Noise margin against $230\text{V AC}$ auger motor and igniter switching transients.
 * **[ADR-04: Flash-Persisted Runtime Calibration](docs/ARCHITECTURE_DECISIONS.md#adr-04-flash-persisted-runtime-calibration-vs-hardcoded-lambda-constants)**: Zero-compile calibration persisted in ESP8266 flash.
+* **[ADR-05: Event-Driven Status, Hysteresis & Optical Fault Detection](docs/ARCHITECTURE_DECISIONS.md#adr-05-event-driven-status-hysteresis--pre-filter-optical-fault-detection)**: Zero-loop polling, hysteresis anti-flapping, and pre-filter dust detection.
+* **[ADR-06: Automated Dual-File Sync & Safe Mode](docs/ARCHITECTURE_DECISIONS.md#adr-06-automated-dual-file-synchronization--safe-mode-recovery)**: Single source of truth and remote Safe Mode OTA recovery.
 
 ---
 
@@ -139,24 +148,27 @@ Engineering trade-offs and signal processing calculations are documented in **[`
 │   ├── pull_request_template.md         # PR checklist & parity verification
 │   └── assets/                          # Banner & real hardware installation photos
 ├── packages/                            # Modular ESPHome packages
-│   ├── core.yaml                        # ESP8266 d1_mini, flash persistence, Wi-Fi, API, OTA
-│   ├── pellet_sensor.yaml               # VL53L0X ToF, dual-stage filter, live calibration, kg/status
-│   └── diagnostics.yaml                 # Wi-Fi RSSI, IP/MAC/SSID, Uptime, Measure Now & Restart
+│   ├── core.yaml                        # ESP8266 d1_mini, flash persistence, Wi-Fi, API, OTA, Safe Mode
+│   ├── pellet_sensor.yaml               # VL53L0X ToF, dual-stage filter, burst, optical fault, calibration
+│   └── diagnostics.yaml                 # Wi-Fi RSSI, IP/MAC/SSID, Uptime, Restart & Safe Mode
+├── scripts/                             # Automation & parity tooling
+│   └── sync_standalone.py               # Generates/checks standalone YAML from modular packages
 ├── examples/home-assistant/             # Ready-to-use Home Assistant integrations
 │   ├── automations.yaml                 # Reserve alerts (SmartDisplay + TTS + Mobile), refill log
 │   └── dashboard_card.yaml              # Lovelace Gauge + Live Calibration panel
 ├── docs/                                # Technical documentation
 │   ├── QUICKSTART.md                    # 3-step rapid setup guide
 │   ├── HARDWARE.md                      # Pinout, 25° FoV optical math, IP55 hopper grid mount
-│   └── ARCHITECTURE_DECISIONS.md        # Engineering ADRs (ADR-01 to ADR-04)
+│   └── ARCHITECTURE_DECISIONS.md        # Engineering ADRs (ADR-01 to ADR-06)
 ├── wiki/                                # GitHub Wiki documentation pages
 ├── d1-livello-pellet.yaml               # Modular entrypoint (with substitutions)
-├── d1-livello-pellet_standalone.yaml    # Standalone all-in-one file (single-file install)
+├── d1-livello-pellet_standalone.yaml    # Auto-generated standalone all-in-one file
 ├── secrets.yaml.example                 # Sanitized credentials template
 ├── requirements-ci.txt                  # Python dependencies for CI pipeline
 ├── .yamllint.yml                        # YAML linting rules
 ├── CONTRIBUTING.md                      # Contributor guidelines
 ├── CODE_OF_CONDUCT.md                   # Contributor Covenant v2.1
+├── CHANGELOG.md                         # Full version history (Keep a Changelog)
 ├── RELEASE_NOTES.md                     # Release changelog (v1.0.0)
 ├── TODO.md                              # Project roadmap & completed checklist
 └── LICENSE                              # MIT License

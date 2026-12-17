@@ -9,17 +9,17 @@ on:
 
 jobs:
   validate:
-    name: Lint & Validate ESPHome Configurations
+    name: Lint, Parity & ESPHome Config Validation
     runs-on: ubuntu-latest
 
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
 
-      - name: 🐍 Set up Python 3.11
+      - name: 🐍 Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: "pip"
           cache-dependency-path: "requirements-ci.txt"
 
@@ -28,6 +28,9 @@ jobs:
           pip install --upgrade pip
           pip install -r requirements-ci.txt
 
+      - name: 🔄 Verify Standalone Parity (scripts/sync_standalone.py --check)
+        run: python scripts/sync_standalone.py --check
+
       - name: 🔍 Lint YAML Files (yamllint)
         run: yamllint -c .yamllint.yml .
 
@@ -35,8 +38,47 @@ jobs:
         run: cp secrets.yaml.example secrets.yaml
 
       - name: 🧪 Validate Modular Config (d1-livello-pellet.yaml)
-        run: esphome config d1-livello-pellet.yaml
+        run: esphome config d1-livello-pellet.yaml > /tmp/modular_resolved.yaml
 
       - name: 🧪 Validate Standalone Config (d1-livello-pellet_standalone.yaml)
-        run: esphome config d1-livello-pellet_standalone.yaml
+        run: esphome config d1-livello-pellet_standalone.yaml > /tmp/standalone_resolved.yaml
 
+      - name: ⚖️ Verify Semantic Config Parity
+        run: diff -u /tmp/modular_resolved.yaml /tmp/standalone_resolved.yaml
+
+  compile:
+    name: Compile Firmware (ESP8266 d1_mini)
+    needs: validate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 🐍 Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements-ci.txt"
+
+      - name: 💾 Cache PlatformIO & ESPHome Build Artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            .esphome
+          key: ${{ runner.os }}-esphome-pio-${{ hashFiles('requirements-ci.txt', 'packages/*.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-esphome-pio-
+
+      - name: 📦 Install CI Dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements-ci.txt
+
+      - name: 🔐 Prepare Mock Secrets
+        run: cp secrets.yaml.example secrets.yaml
+
+      - name: 🛠️ Compile Modular Firmware (d1-livello-pellet.yaml)
+        run: esphome compile d1-livello-pellet.yaml

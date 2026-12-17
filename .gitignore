@@ -17,3 +17,7 @@ desktop.ini
 *.sublime-project
 *.sublime-workspace
 
+# Python cache
+__pycache__/
+*.py[cod]
+

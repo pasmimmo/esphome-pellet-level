@@ -24,6 +24,8 @@ substitutions:
   default_max_distance: "0.202"       # Distance in meters when hopper is 0% EMPTY
   default_tank_capacity_kg: "15.0"    # Total hopper capacity in kilograms
   default_low_threshold_pct: "20.0"   # Low pellet reserve alert threshold (%)
+  reserve_hysteresis_pct: "2.0"       # Hysteresis band (%) to prevent reserve alert flapping
+  tof_fault_threshold: "10"           # Consecutive raw NaN readings before raising optical fault
 
 # Modular package imports
 packages:

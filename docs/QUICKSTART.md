@@ -42,11 +42,9 @@ Copy `d1-livello-pellet.yaml` and the `packages/` folder into your `/config/esph
 Once discovered in **Settings -> Devices & Services -> ESPHome**:
 
 1. **Empty Hopper Calibration (`0%`)**:
-   - With the pellet hopper empty (or down to the auger grid), check the `Pellet Distance` sensor reading (e.g., `0.202 m`).
-   - Enter that value into **`Empty Tank Distance (0%)`**.
+   - With the pellet hopper empty (or down to the auger grid), press **`Measure Pellet Level Now`** and wait ~2 seconds, then press **`Set Current as Empty (0%)`** (or enter `Pellet Distance` manually into **`Empty Tank Distance (0%)`**, e.g. `0.202 m`).
 2. **Full Hopper Calibration (`100%`)**:
-   - Fill the hopper completely with pellets, press **`Measure Pellet Level Now`**, and check `Pellet Distance` (e.g., `0.100 m`).
-   - Enter that value into **`Full Tank Distance (100%)`**.
+   - Fill the hopper completely with pellets, press **`Measure Pellet Level Now`**, wait ~2 seconds, and press **`Set Current as Full (100%)`** (or enter `Pellet Distance` manually into **`Full Tank Distance (100%)`**, e.g. `0.100 m`).
 3. **Set Hopper Capacity**:
    - Set **`Tank Capacity`** to your stove's hopper capacity in kg (e.g., `15.0 kg` or `30.0 kg`).
    - All values are saved permanently to the ESP8266 flash memory!
