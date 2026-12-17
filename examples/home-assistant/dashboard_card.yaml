@@ -2,14 +2,16 @@
 # D1 Pellet Level Monitor - Home Assistant Lovelace Dashboard Card
 # ==============================================================================
 # Paste this configuration into a Manual Card (or View) in your Home Assistant
-# Lovelace Dashboard. Uses only built-in Home Assistant cards.
+# 2026.12+ Lovelace Dashboard. Uses only built-in Home Assistant cards.
+# Note: Entity IDs follow Home Assistant's `<entity>_d1_livello_pellet` naming
+# (adjust if your instance uses `d1_livello_pellet_<entity>` prefix naming).
 # ==============================================================================
 
 type: vertical-stack
 cards:
   # 1. Visual Hopper Level Gauge with Color Severity Zones
   - type: gauge
-    entity: sensor.d1_livello_pellet_pellet_level
+    entity: sensor.pellet_level_d1_livello_pellet
     name: Livello Serbatoio Pellet
     unit: "%"
     min: 0
@@ -25,15 +27,17 @@ cards:
     title: 🔥 Stato Scorta Pellet
     show_header_toggle: false
     entities:
-      - entity: text_sensor.d1_livello_pellet_hopper_status
+      - entity: sensor.hopper_status_d1_livello_pellet
         name: Stato Serbatoio
-      - entity: sensor.d1_livello_pellet_pellet_remaining
+      - entity: sensor.pellet_remaining_d1_livello_pellet
         name: Pellet Residuo Stimato
-      - entity: binary_sensor.d1_livello_pellet_low_pellet_reserve
+      - entity: binary_sensor.low_pellet_reserve_d1_livello_pellet
         name: Allarme Riserva
-      - entity: sensor.d1_livello_pellet_pellet_distance
+      - entity: binary_sensor.optical_sensor_fault_d1_livello_pellet
+        name: Stato Lente Ottica
+      - entity: sensor.pellet_distance_d1_livello_pellet
         name: Distanza Laser ToF
-      - entity: button.d1_livello_pellet_measure_pellet_level_now
+      - entity: button.measure_pellet_level_now_d1_livello_pellet
         name: Aggiorna Lettura Adesso
 
   # 3. Live Calibration Parameters (Persisted in ESP8266 Flash)
@@ -41,12 +45,15 @@ cards:
     title: ⚙️ Taratura Serbatoio (Live)
     show_header_toggle: false
     entities:
-      - entity: number.d1_livello_pellet_full_tank_distance_100
+      - entity: number.full_tank_distance_100_d1_livello_pellet
         name: Distanza Serbatoio Pieno (100%)
-      - entity: number.d1_livello_pellet_empty_tank_distance_0
+      - entity: button.set_current_as_full_100_d1_livello_pellet
+        name: Imposta Distanza Attuale come Pieno (100%)
+      - entity: number.empty_tank_distance_0_d1_livello_pellet
         name: Distanza Serbatoio Vuoto (0%)
-      - entity: number.d1_livello_pellet_tank_capacity
+      - entity: button.set_current_as_empty_0_d1_livello_pellet
+        name: Imposta Distanza Attuale come Vuoto (0%)
+      - entity: number.tank_capacity_d1_livello_pellet
         name: Capacità Totale Serbatoio (kg)
-      - entity: number.d1_livello_pellet_low_pellet_alert_threshold
+      - entity: number.low_pellet_alert_threshold_d1_livello_pellet
         name: Soglia Allarme Riserva (%)
-

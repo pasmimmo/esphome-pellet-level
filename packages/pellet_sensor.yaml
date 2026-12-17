@@ -1,16 +1,16 @@
 # ==============================================================================
 # PELLET LEVEL SENSOR & HOPPER TELEMETRY (VL53L0X ToF)
 # ==============================================================================
-# - I2C Bus: D2 (GPIO4 SDA), D1 (GPIO5 SCL) at 100kHz for EMI immunity
+# - I2C Bus: D2 (GPIO4 SDA), D1 (GPIO5 SCL) at 100kHz / 100ms timeout for EMI immunity
 # - ToF Sensor: VL53L0X with dual-stage anti-dust filtering (Median + SMA)
+#   and pre-filter consecutive NaN fault detection
 # - Dynamic Calibration: HA-configurable full/empty distances, tank capacity,
-#   and low-reserve alert threshold persisted in flash
-# - Calculated Telemetry: Pellet Level (%), Remaining Weight (kg), Low Reserve
-#   Binary Alert, and Hopper Status Text Sensor
+#   and low-reserve alert threshold persisted in flash + one-click buttons
+# - Event-Driven Telemetry: Pellet Level (%), Remaining Weight (kg), hysteresis
+#   Low Reserve Alert, Optical Sensor Fault, Hopper Status & Burst Measure
 # ==============================================================================
 
 substitutions:
-  friendly_name: "D1 Livello Pellet"
   i2c_sda_pin: "D2"
   i2c_scl_pin: "D1"
   tof_update_interval: "30s"
@@ -18,14 +18,103 @@ substitutions:
   default_max_distance: "0.202"
   default_tank_capacity_kg: "15.0"
   default_low_threshold_pct: "20.0"
+  reserve_hysteresis_pct: "2.0"
+  tof_fault_threshold: "10"
 
-# I2C bus configured at standard 100kHz frequency to maximize signal integrity
-# over sensor wiring near stove motors and igniters.
+# I2C bus configured at standard 100kHz with a bounded 100ms timeout (instead of
+# ESP8266's 1s default) to maximize signal integrity and prevent main-loop stalls
+# near stove motors and igniters.
 i2c:
+  id: i2c_bus
   sda: ${i2c_sda_pin}
   scl: ${i2c_scl_pin}
   scan: false
   frequency: 100kHz
+  timeout: 100ms
+
+# Runtime state for consecutive optical read failures
+globals:
+  - id: tof_nan_streak
+    type: uint8_t
+    restore_value: false
+    initial_value: "0"
+
+# Event-driven status evaluation and rapid post-refill burst sampling
+script:
+  - id: burst_measure_pellet
+    mode: single
+    then:
+      - repeat:
+          count: 8
+          then:
+            - component.update: pellet_distance
+            - delay: 200ms
+
+  - id: update_pellet_status
+    mode: restart
+    then:
+      - lambda: |-
+          if (id(optical_sensor_fault).has_state() && id(optical_sensor_fault).state) {
+            if (!id(pellet_hopper_status).has_state() ||
+                id(pellet_hopper_status).state != "Sensor Fault") {
+              id(pellet_hopper_status).publish_state("Sensor Fault");
+            }
+            return;
+          }
+
+          const float min_d = id(cal_min_distance).state;
+          const float max_d = id(cal_max_distance).state;
+          if (!isnan(min_d) && !isnan(max_d) && max_d <= min_d) {
+            if (!id(pellet_low_reserve).has_state() || id(pellet_low_reserve).state) {
+              id(pellet_low_reserve).publish_state(false);
+            }
+            if (!id(pellet_hopper_status).has_state() ||
+                id(pellet_hopper_status).state != "Calibration Error") {
+              id(pellet_hopper_status).publish_state("Calibration Error");
+            }
+            return;
+          }
+
+          const float level = id(pellet_level).state;
+          const float threshold = id(cal_low_threshold_pct).state;
+          if (isnan(level)) {
+            if (!id(pellet_low_reserve).has_state()) {
+              id(pellet_low_reserve).publish_state(false);
+            }
+            if (!id(pellet_hopper_status).has_state() ||
+                id(pellet_hopper_status).state != "Initializing") {
+              id(pellet_hopper_status).publish_state("Initializing");
+            }
+            return;
+          }
+
+          // Hysteresis band prevents rapid alert oscillation near the reserve threshold
+          const float hyst = ${reserve_hysteresis_pct};
+          bool in_reserve = id(pellet_low_reserve).has_state() && id(pellet_low_reserve).state;
+          if (!isnan(threshold)) {
+            in_reserve = in_reserve ? (level <= (threshold + hyst)) : (level <= threshold);
+          } else {
+            in_reserve = false;
+          }
+
+          if (!id(pellet_low_reserve).has_state() ||
+              id(pellet_low_reserve).state != in_reserve) {
+            id(pellet_low_reserve).publish_state(in_reserve);
+          }
+
+          const char *status = "OK";
+          if (in_reserve) {
+            status = "Reserve (Refill)";
+          } else if (level < 40.0f) {
+            status = "Low";
+          } else if (level >= 85.0f) {
+            status = "Full";
+          }
+
+          if (!id(pellet_hopper_status).has_state() ||
+              id(pellet_hopper_status).state != status) {
+            id(pellet_hopper_status).publish_state(status);
+          }
 
 # Runtime-configurable calibration parameters persisted in flash memory
 number:
@@ -45,6 +134,7 @@ number:
     on_value:
       then:
         - component.update: pellet_level
+        - script.execute: update_pellet_status
 
   - platform: template
     id: cal_max_distance
@@ -62,6 +152,7 @@ number:
     on_value:
       then:
         - component.update: pellet_level
+        - script.execute: update_pellet_status
 
   - platform: template
     id: cal_tank_capacity_kg
@@ -95,13 +186,16 @@ number:
     step: 1.0
     on_value:
       then:
-        - component.update: pellet_hopper_status
+        - script.execute: update_pellet_status
 
 sensor:
   # Primary optical Time-of-Flight (ToF) distance measurement
   - platform: vl53l0x
     name: "Pellet Distance"
     id: pellet_distance
+    i2c_id: i2c_bus
+    address: 0x29
+    timeout: 200ms
     icon: "mdi:laser-pointer"
     update_interval: ${tof_update_interval}
     accuracy_decimals: 3
@@ -119,6 +213,27 @@ sensor:
       - sliding_window_moving_average:
           window_size: 6
           send_every: 1
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (isnan(x)) {
+              if (id(tof_nan_streak) < 255) {
+                id(tof_nan_streak) += 1;
+              }
+              if (id(tof_nan_streak) >= ${tof_fault_threshold} &&
+                  (!id(optical_sensor_fault).has_state() || !id(optical_sensor_fault).state)) {
+                id(optical_sensor_fault).publish_state(true);
+                id(update_pellet_status).execute();
+              } else if (!id(pellet_hopper_status).has_state()) {
+                id(update_pellet_status).execute();
+              }
+            } else {
+              id(tof_nan_streak) = 0;
+              if (!id(optical_sensor_fault).has_state() || id(optical_sensor_fault).state) {
+                id(optical_sensor_fault).publish_state(false);
+                id(update_pellet_status).execute();
+              }
+            }
     on_value:
       then:
         - component.update: pellet_level
@@ -153,7 +268,7 @@ sensor:
     on_value:
       then:
         - component.update: pellet_remaining_kg
-        - component.update: pellet_hopper_status
+        - script.execute: update_pellet_status
 
   # Estimated remaining pellet mass in kilograms
   - platform: template
@@ -172,39 +287,78 @@ sensor:
       return (level / 100.0f) * capacity;
 
 binary_sensor:
-  # Problem alert triggered when pellet level drops at or below the reserve threshold
+  # Event-driven problem alert updated with hysteresis by update_pellet_status
   - platform: template
     name: "Low Pellet Reserve"
     id: pellet_low_reserve
     icon: "mdi:fire-alert"
     device_class: problem
-    lambda: |-
-      const float level = id(pellet_level).state;
-      const float threshold = id(cal_low_threshold_pct).state;
-      if (isnan(level) || isnan(threshold)) return false;
-      return level <= threshold;
+
+  # Diagnostic alert triggered after consecutive raw NaN optical readings
+  - platform: template
+    name: "Optical Sensor Fault"
+    id: optical_sensor_fault
+    icon: "mdi:eye-off-outline"
+    device_class: problem
+    entity_category: diagnostic
 
 text_sensor:
-  # Human-readable hopper status for Home Assistant dashboard badges
+  # Human-readable hopper status updated event-driven by update_pellet_status
   - platform: template
     name: "Hopper Status"
     id: pellet_hopper_status
     icon: "mdi:storage-tank"
     update_interval: never
-    lambda: |-
-      const float level = id(pellet_level).state;
-      const float threshold = id(cal_low_threshold_pct).state;
-      if (isnan(level)) {
-        return {"Initializing"};
-      }
-      if (!isnan(threshold) && level <= threshold) {
-        return {"Reserve (Refill)"};
-      }
-      if (level < 40.0f) {
-        return {"Low"};
-      }
-      if (level >= 85.0f) {
-        return {"Full"};
-      }
-      return {"OK"};
 
+button:
+  # Runs a short burst of ToF samples so Median + SMA settle immediately post-refill
+  - platform: template
+    id: force_measure_button
+    name: "Measure Pellet Level Now"
+    icon: "mdi:refresh"
+    on_press:
+      - script.execute: burst_measure_pellet
+
+  # One-click calibration: saves current filtered distance as 100% Full
+  - platform: template
+    id: calibrate_full_button
+    name: "Set Current as Full (100%)"
+    icon: "mdi:arrow-collapse-up"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          const float d = id(pellet_distance).state;
+          const float max_d = id(cal_max_distance).state;
+          if (isnan(d) || d < 0.030f || d > 1.000f) {
+            ESP_LOGW("pellet", "Cannot set Full calibration: invalid distance %.3f m", d);
+            return;
+          }
+          if (!isnan(max_d) && d >= max_d) {
+            ESP_LOGW("pellet", "Cannot set Full calibration: %.3f m must be < Empty %.3f m", d, max_d);
+            return;
+          }
+          auto call = id(cal_min_distance).make_call();
+          call.set_value(d);
+          call.perform();
+
+  # One-click calibration: saves current filtered distance as 0% Empty
+  - platform: template
+    id: calibrate_empty_button
+    name: "Set Current as Empty (0%)"
+    icon: "mdi:arrow-expand-down"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          const float d = id(pellet_distance).state;
+          const float min_d = id(cal_min_distance).state;
+          if (isnan(d) || d < 0.050f || d > 1.500f) {
+            ESP_LOGW("pellet", "Cannot set Empty calibration: invalid distance %.3f m", d);
+            return;
+          }
+          if (!isnan(min_d) && d <= min_d) {
+            ESP_LOGW("pellet", "Cannot set Empty calibration: %.3f m must be > Full %.3f m", d, min_d);
+            return;
+          }
+          auto call = id(cal_max_distance).make_call();
+          call.set_value(d);
+          call.perform();

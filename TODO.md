@@ -100,14 +100,13 @@ Progetto firmware open-source basato su ESPHome per il monitoraggio ottico Time-
 - [x] Galleria fotografica integrata in `README.md`, `docs/HARDWARE.md` e `wiki/`
 - [x] Immagine banner per anteprima social su GitHub ([`.github/assets/banner.png`](.github/assets/banner.png) $1280 \times 640$)
 
-#### 3. 🤝 Standard Open Source & Dev Experience (DX)
-- [x] Guida per i contributori in [`CONTRIBUTING.md`](CONTRIBUTING.md)
-- [x] Template per le Issue di GitHub ([`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/)) e Pull Request ([`.github/pull_request_template.md`](.github/pull_request_template.md))
-- [x] Codice di condotta Contributor Covenant v2.1 in [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
+---
 
-#### 4. 📸 Visual Showcase & Media Reali
-- [x] Cartella [`.github/assets/`](.github/assets/README.md) con guida asset
-- [x] Foto reali dell'hardware e del montaggio nella stufa (`d1_pellet_components.jpg`, `d1_pellet_hopper_mount.jpg`, `d1_pellet_closed_lid.jpg`)
-- [x] Galleria fotografica integrata in `README.md`, `docs/HARDWARE.md` e `wiki/`
-- [x] Immagine banner per anteprima social su GitHub ([`.github/assets/banner.png`](.github/assets/banner.png) $1280 \times 640$)
+### Fase 7: Ottimizzazione & Ammodernamento v1.1
+- [x] **Event-Driven Telemetry & Isteresi (`update_pellet_status`)**: eliminato il polling ogni 16 ms su `pellet_low_reserve` e aggiunta isteresi configurabile (`reserve_hysteresis_pct: 2.0%`) per evitare rimbalzi intorno alla soglia
+- [x] **Burst Sampling Post-Rabbocco (`burst_measure_pellet`)**: il pulsante `Measure Pellet Level Now` esegue 8 campionamenti ravvicinati ogni `200 ms` facendo convergere subito mediana + media mobile
+- [x] **Rilevamento Guasto Ottico (`Optical Sensor Fault`)**: conteggio pre-filtro via `on_raw_value` delle letture `NaN` consecutive (`tof_fault_threshold`) per rilevare lente ostruita o timeout I2C e stato `"Calibration Error"` esplicito
+- [x] **Calibrazione One-Click & Safe Mode**: aggiunti pulsanti `Set Current as Full (100%)`, `Set Current as Empty (0%)` e `Restart (Safe Mode)` con blocco `safe_mode:` esplicito
+- [x] **Single Source of Truth & CI Reale**: creato [`scripts/sync_standalone.py`](scripts/sync_standalone.py) per generazione/verifica automatica di `d1-livello-pellet_standalone.yaml`, aggiunta compilazione `esphome compile` e diff semantico in CI
+- [x] **Fix & Modernizzazione Home Assistant**: corretto dominio `sensor.hopper_status_d1_livello_pellet` e allineati gli entity ID `<entity>_d1_livello_pellet` in `dashboard_card.yaml` e `automations.yaml`, migrate le automazioni alla sintassi moderna (`triggers`/`conditions`/`actions`)
 

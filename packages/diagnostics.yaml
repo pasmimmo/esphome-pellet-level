@@ -3,7 +3,7 @@
 # ==============================================================================
 # - Connectivity telemetry: Wi-Fi RSSI, IP, SSID, MAC Address
 # - System health: Uptime, ESPHome Firmware Version
-# - Maintenance controls: Manual ToF Trigger ("Measure Now") and Device Restart
+# - Maintenance controls: Device Restart and Safe Mode Reboot
 # ==============================================================================
 
 sensor:
@@ -41,17 +41,14 @@ text_sensor:
     entity_category: diagnostic
 
 button:
-  # Forces an immediate ToF sensor measurement (useful right after refilling)
-  - platform: template
-    id: force_measure_button
-    name: "Measure Pellet Level Now"
-    icon: "mdi:refresh"
-    on_press:
-      - component.update: pellet_distance
-
   # Remote reboot button for maintenance
   - platform: restart
     id: restart_device_button
     name: "Restart"
     entity_category: diagnostic
 
+  # Reboots directly into Safe Mode for remote OTA recovery inside the sealed box
+  - platform: safe_mode
+    id: safe_mode_button
+    name: "Restart (Safe Mode)"
+    entity_category: diagnostic
