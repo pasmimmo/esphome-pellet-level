@@ -1,3 +1,16 @@
+> [!IMPORTANT]
+> **This repository has been archived and moved!**
+>
+> Development of **Pellet Level Monitor** (2.0.0+) now lives in the unified ESPHome monorepo:
+> - **New Repository**: [pasmimmo/esphome-devices (devices/pellet-level)](https://github.com/pasmimmo/esphome-devices/tree/main/devices/pellet-level)
+> - **Italian Documentation**: [Documentazione in Italiano](https://github.com/pasmimmo/esphome-devices/blob/main/devices/pellet-level/docs/it/readme.md)
+> - **Wiki**: [Pellet Level Wiki](https://github.com/pasmimmo/esphome-devices/wiki/Pellet-Level)
+> - **Latest Releases**: [pellet-level-v2.0.0](https://github.com/pasmimmo/esphome-devices/releases/tag/pellet-level-v2.0.0)
+>
+> This archive is kept read-only to preserve existing links and version history.
+
+---
+
 # 🔥 D1 Pellet Level Monitor (ESP8266 + VL53L0X ToF)
 
 <p align="center">
